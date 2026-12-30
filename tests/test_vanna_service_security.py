@@ -180,3 +180,22 @@ def test_sqlite_authorizer_allows_select(service_with_database):
     finally:
         conn.close()
 
+
+@pytest.mark.parametrize(
+    "function_name",
+    [
+        "load_extension",
+        "readfile",
+        "writefile",
+    ],
+)
+def test_sqlite_authorizer_blocks_dangerous_functions(function_name):
+    result = sqlite_read_only_authorizer(
+        sqlite3.SQLITE_FUNCTION,
+        None,
+        function_name,
+        "main",
+        None,
+    )
+
+    assert result == sqlite3.SQLITE_DENY

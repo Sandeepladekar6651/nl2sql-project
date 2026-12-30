@@ -96,3 +96,19 @@ def test_missing_database_raises_error(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         service.run_query("SELECT 1")
+
+
+def test_pragma_query_rejected_during_execution(service_with_database):
+    service, _ = service_with_database
+
+    with pytest.raises(SQLValidationError):
+        service.run_query("PRAGMA table_info(patients)")
+
+
+def test_attach_database_rejected_during_execution(service_with_database):
+    service, _ = service_with_database
+
+    with pytest.raises(SQLValidationError):
+        service.run_query(
+            "ATTACH DATABASE 'other.db' AS other"
+        )

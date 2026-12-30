@@ -16,7 +16,15 @@ class QuestionRequest(BaseModel):
     question: str
 
 
-service = NL2SQLService("clinic.db")
+service = None
+
+def get_service():
+    global service
+
+    if service is None:
+        service = NL2SQLService("clinic.db")
+
+    return service
 
 
 @app.get("/")
@@ -54,9 +62,9 @@ def chat(request: QuestionRequest):
     try:
         question = request.question
 
-        sql_query = service.generate_sql(question)
-
-        result = service.run_query(sql_query)
+        nl2sql_service = get_service()
+        sql_query = nl2sql_service.generate_sql(question)
+        result = nl2sql_service.run_query(sql_query)
 
         return {
             "question": question,

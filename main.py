@@ -1,3 +1,4 @@
+import sqlite3
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from vanna_service import NL2SQLService
@@ -22,6 +23,29 @@ service = NL2SQLService("clinic.db")
 def root():
     return {"message": "NL2SQL API is running"}
 
+
+@app.get("/health")
+def health():
+
+    try:
+        db_uri = "file:clinic.db?mode=ro"
+
+        with sqlite3.connect(db_uri, uri=True) as conn:
+            conn.execute("SELECT 1").fetchone()
+
+        return {
+            "status": "healthy",
+            "database": "connected"
+        }
+
+    except sqlite3.Error:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "unhealthy",
+                "database": "disconnected"
+            }
+        )
 
 
 @app.post("/chat")

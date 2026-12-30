@@ -3,7 +3,10 @@ import sqlite3
 import pytest
 
 from sql_security import SQLValidationError
-from vanna_service import NL2SQLService
+from vanna_service import (
+    NL2SQLService,
+    sqlite_read_only_authorizer,
+)
 
 
 @pytest.fixture
@@ -123,3 +126,57 @@ def test_get_schema_returns_table_columns(service_with_database):
     assert "id (INTEGER)" in schema
     assert "name (TEXT)" in schema
     assert "city (TEXT)" in schema
+
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO patients (name, city) VALUES ('Test', 'Pune')",
+        "UPDATE patients SET city = 'Delhi' WHERE id = 1",
+        "DELETE FROM patients WHERE id = 1",
+        "CREATE TABLE unauthorized_table (id INTEGER)",
+        "DROP TABLE patients",
+        "PRAGMA user_version = 1",
+        "ATTACH DATABASE ':memory:' AS other",
+    ],
+)
+def test_sqlite_authorizer_blocks_write_operations(
+    service_with_database, sql
+):
+    _, db_path = service_with_database
+
+    conn = sqlite3.connect(db_path)
+
+    try:
+        # Test the SQLite authorizer directly.
+        # SQLGlot is not involved in this test.
+        conn.set_authorizer(sqlite_read_only_authorizer)
+
+        with pytest.raises(sqlite3.DatabaseError):
+            conn.execute(sql)
+
+    finally:
+        conn.close()
+
+
+def test_sqlite_authorizer_allows_select(service_with_database):
+    _, db_path = service_with_database
+
+    conn = sqlite3.connect(db_path)
+
+    try:
+        conn.set_authorizer(sqlite_read_only_authorizer)
+
+        result = conn.execute(
+            "SELECT name FROM patients ORDER BY id"
+        ).fetchall()
+
+        assert result == [
+            ("Sandeep",),
+            ("Rahul",),
+        ]
+
+    finally:
+        conn.close()
+

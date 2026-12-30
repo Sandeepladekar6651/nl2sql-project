@@ -31,48 +31,48 @@ class NL2SQLService:
         
 
     def _get_schema(self):
-    """
-    Extract database schema using a read-only connection.
-    """
-    db_path = Path(self.db_path).resolve()
+        """
+        Extract database schema using a read-only connection.
+        """
+        db_path = Path(self.db_path).resolve()
 
-    if not db_path.is_file():
-        raise FileNotFoundError(f"Database not found: {db_path}")
+        if not db_path.is_file():
+            raise FileNotFoundError(f"Database not found: {db_path}")
 
-    db_uri = f"{db_path.as_uri()}?mode=ro"
-    conn = sqlite3.connect(db_uri, uri=True, timeout=5)
+        db_uri = f"{db_path.as_uri()}?mode=ro"
+        conn = sqlite3.connect(db_uri, uri=True, timeout=5)
 
-    try:
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT name
-            FROM sqlite_master
-            WHERE type = 'table'
-            AND name NOT LIKE 'sqlite_%';
-        """)
+            cursor.execute("""
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table'
+                AND name NOT LIKE 'sqlite_%';
+            """)
 
-        tables = cursor.fetchall()
-        schema = ""
+            tables = cursor.fetchall()
+            schema = ""
 
-        for table in tables:
-            table_name = table[0]
+            for table in tables:
+                table_name = table[0]
 
-            # Safely quote the table name for PRAGMA.
-            quoted_name = '"' + table_name.replace('"', '""') + '"'
+                # Safely quote the table name for PRAGMA.
+                quoted_name = '"' + table_name.replace('"', '""') + '"'
 
-            cursor.execute(f"PRAGMA table_info({quoted_name});")
-            columns = cursor.fetchall()
+                cursor.execute(f"PRAGMA table_info({quoted_name});")
+                columns = cursor.fetchall()
 
-            schema += f"\nTable: {table_name}\n"
+                schema += f"\nTable: {table_name}\n"
 
-            for col in columns:
-                schema += f"{col[1]} ({col[2]})\n"
+                for col in columns:
+                    schema += f"{col[1]} ({col[2]})\n"
 
-        return schema
+            return schema
 
-    finally:
-        conn.close()
+        finally:
+            conn.close()
 
     
     def _clean_sql(self, sql: str) -> str:
@@ -136,74 +136,74 @@ class NL2SQLService:
         return sql_query
 
     
-def run_query(self, sql_query: str):
-    """Execute validated SQL with read-only SQLite protections."""
+    def run_query(self, sql_query: str):
+        """Execute validated SQL with read-only SQLite protections."""
 
-    validated_sql = self._validate_sql(sql_query)
+        validated_sql = self._validate_sql(sql_query)
 
-    db_path = Path(self.db_path).resolve()
+        db_path = Path(self.db_path).resolve()
 
-    if not db_path.is_file():
-        raise FileNotFoundError(f"Database not found: {db_path}")
+        if not db_path.is_file():
+            raise FileNotFoundError(f"Database not found: {db_path}")
 
-    db_uri = f"{db_path.as_uri()}?mode=ro"
+        db_uri = f"{db_path.as_uri()}?mode=ro"
 
-    conn = sqlite3.connect(
-        db_uri,
-        uri=True,
-        timeout=5
-    )
-
-    blocked_actions = {
-        getattr(sqlite3, name)
-        for name in (
-            "SQLITE_INSERT",
-            "SQLITE_UPDATE",
-            "SQLITE_DELETE",
-            "SQLITE_ATTACH",
-            "SQLITE_DETACH",
-            "SQLITE_ALTER_TABLE",
-            "SQLITE_CREATE_INDEX",
-            "SQLITE_CREATE_TABLE",
-            "SQLITE_CREATE_TRIGGER",
-            "SQLITE_CREATE_VIEW",
-            "SQLITE_DROP_INDEX",
-            "SQLITE_DROP_TABLE",
-            "SQLITE_DROP_TRIGGER",
-            "SQLITE_DROP_VIEW",
-            "SQLITE_PRAGMA",
-            "SQLITE_TRANSACTION",
-            "SQLITE_SAVEPOINT",
+        conn = sqlite3.connect(
+            db_uri,
+            uri=True,
+            timeout=5
         )
-        if hasattr(sqlite3, name)
-    }
 
-    blocked_functions = {
-        "load_extension",
-        "readfile",
-        "writefile",
-    }
+        blocked_actions = {
+            getattr(sqlite3, name)
+            for name in (
+                "SQLITE_INSERT",
+                "SQLITE_UPDATE",
+                "SQLITE_DELETE",
+                "SQLITE_ATTACH",
+                "SQLITE_DETACH",
+                "SQLITE_ALTER_TABLE",
+                "SQLITE_CREATE_INDEX",
+                "SQLITE_CREATE_TABLE",
+                "SQLITE_CREATE_TRIGGER",
+                "SQLITE_CREATE_VIEW",
+                "SQLITE_DROP_INDEX",
+                "SQLITE_DROP_TABLE",
+                "SQLITE_DROP_TRIGGER",
+                "SQLITE_DROP_VIEW",
+                "SQLITE_PRAGMA",
+                "SQLITE_TRANSACTION",
+                "SQLITE_SAVEPOINT",
+            )
+            if hasattr(sqlite3, name)
+        }
 
-    def authorizer(action, arg1, arg2, database_name, trigger_name):
-        if action in blocked_actions:
-            return sqlite3.SQLITE_DENY
+        blocked_functions = {
+            "load_extension",
+            "readfile",
+            "writefile",
+        }
 
-        if (
-            action == sqlite3.SQLITE_FUNCTION
-            and (arg2 or "").lower() in blocked_functions
-        ):
-            return sqlite3.SQLITE_DENY
+        def authorizer(action, arg1, arg2, database_name, trigger_name):
+            if action in blocked_actions:
+                return sqlite3.SQLITE_DENY
 
-        return sqlite3.SQLITE_OK
+            if (
+                action == sqlite3.SQLITE_FUNCTION
+                and (arg2 or "").lower() in blocked_functions
+            ):
+                return sqlite3.SQLITE_DENY
 
-    try:
-        conn.execute("PRAGMA query_only = ON")
-        conn.set_authorizer(authorizer)
+            return sqlite3.SQLITE_OK
 
-        df = pd.read_sql_query(validated_sql, conn)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+            conn.set_authorizer(authorizer)
 
-        return df.to_dict(orient="records")
+            df = pd.read_sql_query(validated_sql, conn)
 
-    finally:
-        conn.close()
+            return df.to_dict(orient="records")
+
+        finally:
+            conn.close()
 

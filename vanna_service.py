@@ -7,6 +7,60 @@ from dotenv import load_dotenv
 from sql_security import validate_read_only_sql, SQLValidationError
 
 
+
+# SQLite operations that must not be allowed.
+BLOCKED_SQLITE_ACTIONS = {
+    getattr(sqlite3, name)
+    for name in (
+        "SQLITE_INSERT",
+        "SQLITE_UPDATE",
+        "SQLITE_DELETE",
+        "SQLITE_ATTACH",
+        "SQLITE_DETACH",
+        "SQLITE_ALTER_TABLE",
+        "SQLITE_CREATE_INDEX",
+        "SQLITE_CREATE_TABLE",
+        "SQLITE_CREATE_TRIGGER",
+        "SQLITE_CREATE_VIEW",
+        "SQLITE_DROP_INDEX",
+        "SQLITE_DROP_TABLE",
+        "SQLITE_DROP_TRIGGER",
+        "SQLITE_DROP_VIEW",
+        "SQLITE_PRAGMA",
+        "SQLITE_TRANSACTION",
+        "SQLITE_SAVEPOINT",
+    )
+    if hasattr(sqlite3, name)
+}
+
+BLOCKED_SQLITE_FUNCTIONS = {
+    "load_extension",
+    "readfile",
+    "writefile",
+}
+
+
+def sqlite_read_only_authorizer(
+    action,
+    arg1,
+    arg2,
+    database_name,
+    trigger_name,
+):
+    """Prevent write operations and dangerous functions in SQLite."""
+
+    if action in BLOCKED_SQLITE_ACTIONS:
+        return sqlite3.SQLITE_DENY
+
+    if (
+        action == sqlite3.SQLITE_FUNCTION
+        and (arg2 or "").lower() in BLOCKED_SQLITE_FUNCTIONS
+    ):
+        return sqlite3.SQLITE_DENY
+
+    return sqlite3.SQLITE_OK
+
+
 load_dotenv()
 
 
@@ -136,6 +190,7 @@ class NL2SQLService:
         return sql_query
 
     
+    
     def run_query(self, sql_query: str):
         """Execute validated SQL with read-only SQLite protections."""
 
@@ -154,51 +209,9 @@ class NL2SQLService:
             timeout=5
         )
 
-        blocked_actions = {
-            getattr(sqlite3, name)
-            for name in (
-                "SQLITE_INSERT",
-                "SQLITE_UPDATE",
-                "SQLITE_DELETE",
-                "SQLITE_ATTACH",
-                "SQLITE_DETACH",
-                "SQLITE_ALTER_TABLE",
-                "SQLITE_CREATE_INDEX",
-                "SQLITE_CREATE_TABLE",
-                "SQLITE_CREATE_TRIGGER",
-                "SQLITE_CREATE_VIEW",
-                "SQLITE_DROP_INDEX",
-                "SQLITE_DROP_TABLE",
-                "SQLITE_DROP_TRIGGER",
-                "SQLITE_DROP_VIEW",
-                "SQLITE_PRAGMA",
-                "SQLITE_TRANSACTION",
-                "SQLITE_SAVEPOINT",
-            )
-            if hasattr(sqlite3, name)
-        }
-
-        blocked_functions = {
-            "load_extension",
-            "readfile",
-            "writefile",
-        }
-
-        def authorizer(action, arg1, arg2, database_name, trigger_name):
-            if action in blocked_actions:
-                return sqlite3.SQLITE_DENY
-
-            if (
-                action == sqlite3.SQLITE_FUNCTION
-                and (arg2 or "").lower() in blocked_functions
-            ):
-                return sqlite3.SQLITE_DENY
-
-            return sqlite3.SQLITE_OK
-
         try:
             conn.execute("PRAGMA query_only = ON")
-            conn.set_authorizer(authorizer)
+            conn.set_authorizer(sqlite_read_only_authorizer)
 
             df = pd.read_sql_query(validated_sql, conn)
 

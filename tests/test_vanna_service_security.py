@@ -98,17 +98,28 @@ def test_missing_database_raises_error(tmp_path):
         service.run_query("SELECT 1")
 
 
-def test_pragma_query_rejected_during_execution(service_with_database):
+def test_pragma_statement_rejected_by_validator(service_with_database):
     service, _ = service_with_database
 
     with pytest.raises(SQLValidationError):
         service.run_query("PRAGMA table_info(patients)")
 
 
-def test_attach_database_rejected_during_execution(service_with_database):
+def test_attach_statement_rejected_by_validator(service_with_database):
     service, _ = service_with_database
 
     with pytest.raises(SQLValidationError):
         service.run_query(
             "ATTACH DATABASE 'other.db' AS other"
         )
+
+
+def test_get_schema_returns_table_columns(service_with_database):
+    service, _ = service_with_database
+
+    schema = service._get_schema()
+
+    assert "Table: patients" in schema
+    assert "id (INTEGER)" in schema
+    assert "name (TEXT)" in schema
+    assert "city (TEXT)" in schema

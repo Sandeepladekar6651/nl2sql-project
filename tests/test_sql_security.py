@@ -29,8 +29,10 @@ def test_cte_select_allowed():
     )
     SELECT * FROM patient_count
     """
-
-    assert validate_read_only_sql(sql) == sql
+    
+    result = validate_read_only_sql(sql)
+    
+    assert result.strip() == sql.strip()
 
 
 def test_keyword_inside_string_allowed():

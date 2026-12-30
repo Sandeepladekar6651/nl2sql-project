@@ -1,4 +1,3 @@
-
 import sqlglot
 from sqlglot import exp
 
@@ -7,7 +6,6 @@ class SQLValidationError(ValueError):
     """Raised when an SQL query violates read-only security rules."""
 
 
-# Functions that should not be allowed in generated SQL.
 BLOCKED_FUNCTIONS = {
     "load_extension",
     "readfile",
@@ -27,7 +25,7 @@ def validate_read_only_sql(sql: str) -> str:
     5. SQLite internal tables are blocked.
     6. Dangerous SQLite functions are blocked.
 
-    Returns the original SQL if validation succeeds.
+    Returns the SQL string if validation succeeds.
     Raises SQLValidationError otherwise.
     """
 
@@ -37,9 +35,7 @@ def validate_read_only_sql(sql: str) -> str:
     try:
         statements = sqlglot.parse(sql, read="sqlite")
     except sqlglot.errors.ParseError as exc:
-        raise SQLValidationError(
-            "Invalid SQL syntax."
-        ) from exc
+        raise SQLValidationError("Invalid SQL syntax.") from exc
 
     # Reject multiple statements.
     if len(statements) != 1 or statements[0] is None:
@@ -49,13 +45,12 @@ def validate_read_only_sql(sql: str) -> str:
 
     statement = statements[0]
 
-    # SELECT, UNION, INTERSECT and EXCEPT are query expressions.
+    # Allow SELECT-based queries, including UNION, INTERSECT and EXCEPT.
     if not isinstance(statement, exp.Query):
         raise SQLValidationError(
             "Only SELECT queries are allowed."
         )
 
-    # Inspect the complete AST, including nested expressions.
     blocked_operations = (
         exp.Insert,
         exp.Update,
@@ -67,13 +62,13 @@ def validate_read_only_sql(sql: str) -> str:
 
     for node in statement.walk():
 
-        # Block write operations anywhere in the query tree.
+        # Block write operations.
         if isinstance(node, blocked_operations):
             raise SQLValidationError(
                 "Write operations are not allowed."
             )
 
-        # Prevent direct access to SQLite internal tables.
+        # Block access to SQLite internal tables.
         if isinstance(node, exp.Table):
             table_name = node.name.lower()
 
@@ -82,9 +77,12 @@ def validate_read_only_sql(sql: str) -> str:
                     "Access to SQLite internal tables is not allowed."
                 )
 
-        # Block potentially dangerous SQLite functions.
-        if isinstance(node, exp.Anonymous):
-            function_name = node.name.lower()
+        # Check both anonymous and specialized SQL functions.
+        if isinstance(node, exp.Func):
+            if isinstance(node, exp.Anonymous):
+                function_name = node.name.lower()
+            else:
+                function_name = (node.sql_name() or "").lower()
 
             if function_name in BLOCKED_FUNCTIONS:
                 raise SQLValidationError(

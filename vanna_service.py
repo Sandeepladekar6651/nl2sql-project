@@ -116,30 +116,75 @@ class NL2SQLService:
 
         return sql_query
 
-    def run_query(self, sql_query: str):
-        """Execute a validated SQL query using a read-only connection."""
+    
+def run_query(self, sql_query: str):
+    """Execute validated SQL with read-only SQLite protections."""
 
-        validated_sql = self._validate_sql(sql_query)
+    validated_sql = self._validate_sql(sql_query)
 
-        db_path = Path(self.db_path).resolve()
+    db_path = Path(self.db_path).resolve()
 
-        if not db_path.is_file():
-            raise FileNotFoundError(f"Database not found: {db_path}")
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Database not found: {db_path}")
 
-        db_uri = f"{db_path.as_uri()}?mode=ro"
+    db_uri = f"{db_path.as_uri()}?mode=ro"
 
-        conn = sqlite3.connect(
-            db_uri,
-            uri=True,
-            timeout=5
+    conn = sqlite3.connect(
+        db_uri,
+        uri=True,
+        timeout=5
+    )
+
+    blocked_actions = {
+        getattr(sqlite3, name)
+        for name in (
+            "SQLITE_INSERT",
+            "SQLITE_UPDATE",
+            "SQLITE_DELETE",
+            "SQLITE_ATTACH",
+            "SQLITE_DETACH",
+            "SQLITE_ALTER_TABLE",
+            "SQLITE_CREATE_INDEX",
+            "SQLITE_CREATE_TABLE",
+            "SQLITE_CREATE_TRIGGER",
+            "SQLITE_CREATE_VIEW",
+            "SQLITE_DROP_INDEX",
+            "SQLITE_DROP_TABLE",
+            "SQLITE_DROP_TRIGGER",
+            "SQLITE_DROP_VIEW",
+            "SQLITE_PRAGMA",
+            "SQLITE_TRANSACTION",
+            "SQLITE_SAVEPOINT",
         )
+        if hasattr(sqlite3, name)
+    }
 
-        try:
-            conn.execute("PRAGMA query_only = ON")
+    blocked_functions = {
+        "load_extension",
+        "readfile",
+        "writefile",
+    }
 
-            df = pd.read_sql_query(validated_sql, conn)
+    def authorizer(action, arg1, arg2, database_name, trigger_name):
+        if action in blocked_actions:
+            return sqlite3.SQLITE_DENY
 
-            return df.to_dict(orient="records")
+        if (
+            action == sqlite3.SQLITE_FUNCTION
+            and (arg2 or "").lower() in blocked_functions
+        ):
+            return sqlite3.SQLITE_DENY
 
-        finally:
-            conn.close()
+        return sqlite3.SQLITE_OK
+
+    try:
+        conn.execute("PRAGMA query_only = ON")
+        conn.set_authorizer(authorizer)
+
+        df = pd.read_sql_query(validated_sql, conn)
+
+        return df.to_dict(orient="records")
+
+    finally:
+        conn.close()
+

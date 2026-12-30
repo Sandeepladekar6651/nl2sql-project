@@ -1,10 +1,7 @@
 
 import pytest
 
-from sql_security import (
-    validate_read_only_sql,
-    SQLValidationError
-)
+from sql_security import SQLValidationError, validate_read_only_sql
 
 
 def test_simple_select_allowed():
@@ -99,5 +96,19 @@ def test_invalid_sql_blocked():
 def test_dangerous_function_blocked():
     sql = "SELECT load_extension('example')"
 
+    with pytest.raises(SQLValidationError):
+        validate_read_only_sql(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT load_extension('test')",
+        "SELECT readfile('test.txt')",
+        "SELECT writefile('test.txt', 'data')",
+    ],
+)
+
+def test_dangerous_functions_are_rejected(sql):
     with pytest.raises(SQLValidationError):
         validate_read_only_sql(sql)

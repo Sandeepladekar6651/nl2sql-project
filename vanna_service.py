@@ -28,25 +28,40 @@ class NL2SQLService:
         genai.configure(api_key=api_key)
 
         self.model = genai.GenerativeModel("models/gemini-2.5-flash")
+        
 
     def _get_schema(self):
-        """
-        Extract database schema for prompting.
-        """
+    """
+    Extract database schema using a read-only connection.
+    """
+    db_path = Path(self.db_path).resolve()
 
-        conn = sqlite3.connect(self.db_path)
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Database not found: {db_path}")
+
+    db_uri = f"{db_path.as_uri()}?mode=ro"
+    conn = sqlite3.connect(db_uri, uri=True, timeout=5)
+
+    try:
         cursor = conn.cursor()
 
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-        tables = cursor.fetchall()
+        cursor.execute("""
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+            AND name NOT LIKE 'sqlite_%';
+        """)
 
+        tables = cursor.fetchall()
         schema = ""
 
         for table in tables:
-
             table_name = table[0]
 
-            cursor.execute(f"PRAGMA table_info({table_name});")
+            # Safely quote the table name for PRAGMA.
+            quoted_name = '"' + table_name.replace('"', '""') + '"'
+
+            cursor.execute(f"PRAGMA table_info({quoted_name});")
             columns = cursor.fetchall()
 
             schema += f"\nTable: {table_name}\n"
@@ -54,10 +69,12 @@ class NL2SQLService:
             for col in columns:
                 schema += f"{col[1]} ({col[2]})\n"
 
-        conn.close()
-
         return schema
 
+    finally:
+        conn.close()
+
+    
     def _clean_sql(self, sql: str) -> str:
         """Remove Markdown formatting from LLM-generated SQL."""
 
@@ -69,11 +86,13 @@ class NL2SQLService:
         sql = sql.strip()
 
         return sql
+        
 
     def _validate_sql(self, sql: str) -> str:
         """Validate SQL using the SQLGlot-based security validator."""
 
         return validate_read_only_sql(sql)
+        
 
     def generate_sql(self, question: str):
         """Convert a natural language question into a validated SQL query."""

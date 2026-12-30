@@ -1,0 +1,98 @@
+import sqlite3
+
+import pytest
+
+from sql_security import SQLValidationError
+from vanna_service import NL2SQLService
+
+
+@pytest.fixture
+def service_with_database(tmp_path):
+    """Create a temporary SQLite database for security tests."""
+
+    db_path = tmp_path / "test_clinic.db"
+
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE patients (
+            id INTEGER PRIMARY KEY,
+            name TEXT,
+            city TEXT
+        )
+        """
+    )
+
+    conn.executemany(
+        "INSERT INTO patients (name, city) VALUES (?, ?)",
+        [
+            ("Sandeep", "Pune"),
+            ("Rahul", "Mumbai"),
+        ],
+    )
+
+    conn.commit()
+    conn.close()
+
+    # Avoid initializing Gemini because these tests only exercise
+    # database query execution.
+    service = NL2SQLService.__new__(NL2SQLService)
+    service.db_path = str(db_path)
+
+    return service, db_path
+
+
+def test_read_only_query_execution(service_with_database):
+    service, _ = service_with_database
+
+    result = service.run_query(
+        "SELECT name, city FROM patients ORDER BY id"
+    )
+
+    assert result == [
+        {"name": "Sandeep", "city": "Pune"},
+        {"name": "Rahul", "city": "Mumbai"},
+    ]
+
+
+def test_delete_query_is_rejected(service_with_database):
+    service, db_path = service_with_database
+
+    with pytest.raises(SQLValidationError):
+        service.run_query("DELETE FROM patients")
+
+    # Confirm that the original records remain unchanged.
+    conn = sqlite3.connect(db_path)
+    count = conn.execute(
+        "SELECT COUNT(*) FROM patients"
+    ).fetchone()[0]
+    conn.close()
+
+    assert count == 2
+
+
+def test_database_is_not_modified_by_select(service_with_database):
+    service, db_path = service_with_database
+
+    service.run_query("SELECT name FROM patients")
+
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute(
+        "SELECT name, city FROM patients ORDER BY id"
+    ).fetchall()
+    conn.close()
+
+    assert rows == [
+        ("Sandeep", "Pune"),
+        ("Rahul", "Mumbai"),
+    ]
+
+
+def test_missing_database_raises_error(tmp_path):
+    missing_db = tmp_path / "missing.db"
+
+    service = NL2SQLService.__new__(NL2SQLService)
+    service.db_path = str(missing_db)
+
+    with pytest.raises(FileNotFoundError):
+        service.run_query("SELECT 1")

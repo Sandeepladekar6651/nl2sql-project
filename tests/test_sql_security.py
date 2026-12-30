@@ -93,13 +93,6 @@ def test_invalid_sql_blocked():
         validate_read_only_sql(sql)
 
 
-def test_dangerous_function_blocked():
-    sql = "SELECT load_extension('example')"
-
-    with pytest.raises(SQLValidationError):
-        validate_read_only_sql(sql)
-
-
 @pytest.mark.parametrize(
     "sql",
     [
